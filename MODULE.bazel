@@ -17,7 +17,7 @@ git_override(
 bazel_dep(name = "rattle_mark")
 git_override(
     module_name = "rattle_mark",
-    commit = "3427e5aa00cadfe6a98e1401e8e3d04d0121d003",
+    commit = "7d1599381379340069f666819dc2c11fca806fa9",
     remote = "git@github.com:benelog/rattle-mark.git",
 )
 
