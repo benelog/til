@@ -12,13 +12,13 @@ _DEPS = [
     "//assets:til_assets",
     "//gzip:til_gzip",
     "//libsql:til_libsql",
-    "//markdown:til_markdown",
     "@keratine//kera-aead:kera_aead",
     "@keratine//kera-log:kera_log",
     "@keratine//kera-sha:kera_sha",
     "@keratine//kera-template:kera_template",
     "@keratine//keratine-core:keratine",
     "@keratine//keratine-db:keratine_db",
+    "@rattle_mark//:rattle_mark",
     "@rattle//library/std",
 ]
 

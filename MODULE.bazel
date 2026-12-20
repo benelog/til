@@ -13,6 +13,14 @@ git_override(
     remote = "git@github.com:benelog/keratine.git",
 )
 
+# The Markdown renderer was written here and moved to a repository of its own.
+bazel_dep(name = "rattle_mark")
+git_override(
+    module_name = "rattle_mark",
+    commit = "3427e5aa00cadfe6a98e1401e8e3d04d0121d003",
+    remote = "git@github.com:benelog/rattle-mark.git",
+)
+
 bazel_dep(name = "rules_cc", version = "0.2.18")
 bazel_dep(name = "rules_rust", version = "0.74.0")
 

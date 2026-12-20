@@ -20,7 +20,7 @@ pub struct EntryView {
 /// Markdown as HTML. The renderer escapes every piece of text and passes no raw HTML or script URL through, so its
 /// output is markup that a template may print as it is.
 pub fn markdown(source: &str) -> Html {
-    Html::trusted(til_markdown::render(source))
+    Html::trusted(rattle_mark::render(source))
 }
 
 /// A stored time as `2006-01-02 15:04`; one that can't be read is shown as it is stored.

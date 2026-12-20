@@ -15,13 +15,13 @@ Markdown으로 쓰는 간단한 Today I Learned 기록장.
 ## 구조
 
 Rattle 에는 패키지 저장소가 없어서 프로그램은 Bazel 모듈이고, Keratine 도 Bazel 모듈로 가져옵니다
-(`MODULE.bazel`). Keratine 에 없는 것은 이 저장소 안에 crate 로 두었습니다.
+(`MODULE.bazel`). 마크다운 렌더러는 [rattle-mark](https://github.com/benelog/rattle-mark) 모듈로 가져오고,
+Keratine 에 없는 나머지는 이 저장소 안에 crate 로 두었습니다.
 
 | 경로 | crate | 내용 |
 | --- | --- | --- |
 | `src/`, `templates/` | `til`, `til_local` | 라우트, 인증, 저장소, 화면 템플릿(`kera-template`) |
 | `libsql/` | `til_libsql` | libSQL(Turso) 서버용 `keratine_db` 드라이버. Hrana over HTTP 를 Rattle 로 구현 |
-| `markdown/` | `til_markdown` | CommonMark + GFM 렌더러. 원시 HTML 과 스크립트 URL 을 내보내지 않음 |
 | `gzip/` | `til_gzip` | gzip 압축기 (LZ77 + 동적 허프만) |
 | `assets/`, `tools/embed/` | `til_assets` | `static/` 의 파일을 바이너리에 넣는 빌드 단계 (Rattle 에는 `include_bytes!` 가 없음) |
 
@@ -376,14 +376,14 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
   `SameSite=Lax` 라서 외부 사이트가 POST/PUT/DELETE 를 대신 쏘지 못합니다.
 - 비밀번호 비교는 양쪽을 SHA-256 으로 해시한 뒤 `kera_aead::equal_in_constant_time` 으로 해서
   타이밍으로 비밀번호도 그 길이도 새지 않습니다.
-- 마크다운 렌더러(`markdown/`)는 goldmark(GFM, hard wrap) + bluemonday 를 거친 Go 버전의 출력을
-  따라 만들었습니다. CommonMark 명세 예제 652개, goldmark 확장 테스트 120개, 이 사이트의 글 17개가
+- 마크다운 렌더러는 이 저장소에서 만들어 [rattle-mark](https://github.com/benelog/rattle-mark) 로
+  옮겼습니다. goldmark(GFM, hard wrap) + bluemonday 를 거친 Go 버전의 출력을 따라 만들었습니다. CommonMark 명세 예제 652개, goldmark 확장 테스트 120개, 이 사이트의 글 17개가
   Go 버전과 바이트 단위로 같습니다. 텍스트는 모두 이스케이프하고, 원시 HTML 은 버리며, 링크와
   이미지에는 `http`, `https`, `mailto` 와 상대 URL 만 내보냅니다. 다른 곳에서 복사해 온 마크다운에
   `<script>` 나 `javascript:` 가 섞여도 걸러집니다.
 - Go 버전과 다른 점은 악의적인 입력에 대한 상한입니다. 인용과 목록은 64단계까지만 중첩되고,
   참조 링크가 불어나는 양과 표의 빈 칸 수에 한도가 있으며, 본문은 256KB 까지만 받습니다
-  (`markdown/src/lib.rs` 의 문서 주석에 목록이 있습니다).
+  (rattle-mark 의 `src/lib.rs` 문서 주석에 목록이 있습니다).
 - **증명되는 것은 메모리 안전입니다.** 이 저장소의 crate 는 모두 Rattle 의 Rust 방언(`.rs`)으로
   쓰였고 계약(contract)은 없습니다. 요청이 서버로 하여금 읽거나 써서는 안 되는 메모리를 건드리게
   할 수 없다는 것은 빌드가 증명하지만, 라우트가 올바르게 답하는지는 테스트가 봅니다.
