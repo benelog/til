@@ -2,32 +2,83 @@
 
 Markdown으로 쓰는 간단한 Today I Learned 기록장.
 
-- **Go** (표준 `net/http`, 외부 웹 프레임워크 없음) + **HTMX** — 페이지 새로고침 없이 작성/수정/삭제
+- **[Keratine](https://github.com/benelog/keratine)** (Rattle 로 쓴 웹 프레임워크) + **HTMX** — 페이지 새로고침 없이 작성/수정/삭제
 - **Turso (libSQL)** 저장소, 로컬은 SQLite 파일로 동일 코드 동작
 - 읽기는 공개, 쓰기/수정/삭제는 단일 비밀번호 세션으로 보호
 - **PWA** — 홈 화면에 설치 가능하고, 한 번 본 화면은 오프라인에서도 열림
-- 의존성 전부 순수 Go → CGO 없는 정적 바이너리 (28MB distroless 이미지)
+- 배포 바이너리는 C 를 링크하지 않는 정적 실행 파일 (2.0MB, 8.9MB distroless 이미지)이고,
+  Rattle 컴파일러가 **메모리 안전을 증명**합니다
+
+> 2026-12-20 이전에는 Go(표준 `net/http`)로 작성돼 있었습니다. 라우트, 화면, 세션 쿠키 형식,
+> DB 스키마는 그대로라서 Go 버전이 발급한 세션과 저장한 글이 그대로 이어집니다.
+
+## 구조
+
+Rattle 에는 패키지 저장소가 없어서 프로그램은 Bazel 모듈이고, Keratine 도 Bazel 모듈로 가져옵니다
+(`MODULE.bazel`). Keratine 에 없는 것은 이 저장소 안에 crate 로 두었습니다.
+
+| 경로 | crate | 내용 |
+| --- | --- | --- |
+| `src/`, `templates/` | `til`, `til_local` | 라우트, 인증, 저장소, 화면 템플릿(`kera-template`) |
+| `libsql/` | `til_libsql` | libSQL(Turso) 서버용 `keratine_db` 드라이버. Hrana over HTTP 를 Rattle 로 구현 |
+| `markdown/` | `til_markdown` | CommonMark + GFM 렌더러. 원시 HTML 과 스크립트 URL 을 내보내지 않음 |
+| `gzip/` | `til_gzip` | gzip 압축기 (LZ77 + 동적 허프만) |
+| `assets/`, `tools/embed/` | `til_assets` | `static/` 의 파일을 바이너리에 넣는 빌드 단계 (Rattle 에는 `include_bytes!` 가 없음) |
+
+바이너리는 두 가지입니다.
+
+- **`//:til`** — 배포용. libSQL 드라이버만 들어 있어 C 가 없고, 증명 판정(verdict)에 가정이 없습니다.
+- **`//:til_local`** — 로컬 개발과 테스트용. SQLite(C)를 함께 링크해서 `til.db` 파일로 돕니다.
+  판정은 SQLite 의 C 함수가 안전하다는 가정 위에 섭니다.
 
 ## 로컬 실행
 
+x86-64 Linux(AVX2)와 [Rattle](https://github.com/anthropics/rattle) 체크아웃이 필요합니다. Rattle 은
+릴리스가 없어 컴파일러를 소스에서 부트스트랩해야 하고(`cd rattle/rattle && ./bootstrap.sh`, 몇 시간),
+그 경로를 git 에 올리지 않는 `user.bazelrc` 에 적습니다.
+
 ```bash
+echo 'common --override_module=rattle=/path/to/rattle/rattle' > user.bazelrc
+
 cp .env.example .env          # TIL_PASSWORD 만 채우면 됨
 export $(grep -v '^#' .env | xargs)
 export INSECURE_COOKIES=1     # http://localhost 에서 쿠키를 쓰기 위해
-go run .                      # http://localhost:8080
+export SQLITE_PATH=$PWD/til.db
+bazel run //:til_local        # http://localhost:8080
+bazel test //...              # 증명 + 테스트
 ```
 
-`TURSO_DATABASE_URL` 을 비워두면 로컬 `til.db` 파일을 씁니다. Turso 없이도 그대로 개발 가능합니다.
+`TURSO_DATABASE_URL` 을 비워두면 `//:til_local` 은 로컬 SQLite 파일을 씁니다. `bazel run` 은 실행
+파일의 runfiles 디렉터리에서 돌므로 `SQLITE_PATH` 는 절대 경로로 줍니다. 이 저장소에서 처음
+빌드하면 Rattle 표준 라이브러리까지 증명하느라 8코어에서 17분쯤 걸리고, 그 뒤로는 바뀐 crate 만
+다시 증명합니다.
 
 ## 저장소
 
-Turso(libSQL)를 씁니다. `libsql://` 스킴은 웹소켓으로 붙지만, 앱이 이를 자동으로 `https://`
-로 바꿔 **요청 단위 HTTP**로 접속합니다. 인스턴스가 자주 뜨고 지는 환경에서 커넥션 풀을
-새로 맺을 필요가 없기 때문입니다. 드라이버(`libsql-client-go`)도 순수 Go라 CGO가 필요 없습니다.
+Turso(libSQL)를 씁니다. `libsql://` 스킴은 웹소켓으로 붙지만, 드라이버(`libsql/`)가 이를
+`https://` 로 바꿔 **요청 단위 HTTP**(Hrana over HTTP, `POST /v2/pipeline`)로 접속합니다.
+인스턴스가 자주 뜨고 지는 환경에서 커넥션 풀을 새로 맺을 필요가 없기 때문입니다. TLS 1.3
+(`kera-tls`)부터 HTTP 클라이언트(`keratine-client`), JSON(`kera-json`)까지 전부 Rattle 이라
+C 라이브러리가 필요 없습니다.
+
+드라이버는 실제 서버로 검증합니다.
+
+```bash
+docker run -d -p 127.0.0.1:8099:8080 ghcr.io/tursodatabase/libsql-server:latest
+bazel run //libsql:live_check -- http://127.0.0.1:8099     # 테이블을 만들고 지우므로 빈 DB 에만
+```
+
+- **Turso 는 4~5초 쉰 연결을 끊습니다**(2026-12-20 측정). 그래서 드라이버는 3초 넘게 쉰 연결을
+  다시 쓰지 않고 새로 맺습니다. 끊긴 연결에 쓰기를 보내면 서버가 실행했는지 알 수 없어 다시
+  보낼 수 없기 때문입니다. SELECT 는 한 번 더 보냅니다.
+- 새 연결은 TLS 핸드셰이크에서 RSA 서명 3개를 검증하는데, 이 비용이 Go 보다 큽니다. 수치는
+  아래 "Go 버전과의 응답 시간 비교"에 있습니다.
+- 읽기 전용 트랜잭션은 드라이버가 거부합니다. 서버가 `BEGIN TRANSACTION READONLY` 를 받고도 그
+  안의 쓰기를 실행하기 때문입니다. 이 앱은 트랜잭션을 쓰지 않습니다.
 
 **DB는 앱과 같은 리전에 둡니다.** 그룹 `tokyo`(`aws-ap-northeast-1`)의 `til-tokyo` 를 씁니다.
 페이지 한 장이 쿼리 한 번이라 DB 왕복이 응답 시간을 그대로 지배합니다. 한국에서 같은 조건으로
-재보면:
+재보면(Go 버전 때 측정):
 
 | DB 위치 | `GET /` |
 | --- | --- |
@@ -74,7 +125,7 @@ gcloud projects add-iam-policy-binding <project> \
   --role=roles/cloudbuild.builds.builder
 ```
 
-배포합니다. 환경변수는 `.env.deploy` 의 3개에 `TIL_PASSWORD` 를 더해 YAML 한 장으로
+서비스를 처음 만들 때는 환경변수를 `.env.deploy` 의 값에 `TIL_PASSWORD` 를 더해 YAML 한 장으로
 넘깁니다 (커맨드라인에 토큰이 남지 않게):
 
 ```bash
@@ -86,46 +137,60 @@ SESSION_SECRET: "..."   # openssl rand -base64 32
 TZ: "Asia/Seoul"
 EOF
 
-gcloud run deploy til-tokyo --source . --region asia-northeast1 \
-  --allow-unauthenticated --env-vars-file /tmp/run-env.yaml
+./scripts/deploy.sh --allow-unauthenticated --env-vars-file /tmp/run-env.yaml
 ```
 
-`--source .` 가 Cloud Build로 이 저장소의 Dockerfile을 빌드해 배포합니다. **환경변수는
-서비스에 남으므로 다음 배포부터는 `--env-vars-file` 없이** `gcloud run deploy til-tokyo --source .
---region asia-northeast1` 만 하면 됩니다.
+**환경변수는 서비스에 남으므로 다음 배포부터는** `./scripts/deploy.sh` 만 하면 됩니다.
 
-> 서울 서비스 `til`(`asia-northeast3`)도 롤백용으로 남아 있습니다. 롤백을 대비해 코드가
-> 크게 바뀌면 서울 서비스에도 같은 이미지를 한 번 더 배포해 두는 편이 안전합니다.
-
-### 자동 배포 (GitHub Actions)
-
-`main` 에 푸시하면 `.github/workflows/deploy.yml` 이 위와 같은 `gcloud run deploy
-til-tokyo --source .` 를 대신 실행합니다. `README.md`, `proxy/`, `netlify.toml` 만 바뀐
-커밋은 배포를 건너뜁니다. 롤백용 서울 서비스(`til`)는 자동 배포에서 빼 두었고, Actions
-화면에서 workflow_dispatch 로 실행할 때 `deploy_seoul` 을 켜면 함께 배포합니다.
-
-인증은 **서비스 계정 키 없이 Workload Identity Federation** 으로 합니다. GitHub 이
-발급한 OIDC 토큰을 GCP 가 직접 검증하므로 저장소에 둘 시크릿이 없습니다. 공급자에
-`assertion.repository == 'benelog/til'` 조건이 걸려 있어 다른 저장소는 이 풀로 토큰을
-받지 못합니다 (저장소가 공개라 이 조건이 특히 중요합니다). 설정은 한 번만 하면 됩니다:
-
-```bash
-./scripts/setup-gh-deploy.sh
-```
-
-풀·공급자·배포용 서비스 계정(`github-deployer@benelog.iam.gserviceaccount.com`)을 만들고
-`run.admin` / `cloudbuild.builds.editor` / `storage.admin` / `artifactregistry.writer` 와
-런타임 서비스 계정에 대한 `iam.serviceAccountUser` 를 부여합니다. 이미 있는 리소스는
-건너뛰므로 다시 실행해도 안전합니다.
-
-환경변수(`TURSO_*`, `TIL_PASSWORD`, `TZ`)는 서비스에 남아 리비전 간에 유지되므로
-워크플로는 넘기지 않습니다. **GitHub 에 저장하는 비밀값이 하나도 없습니다.**
+> 서울 서비스 `til`(`asia-northeast3`)도 롤백용으로 남아 있고, 마지막 Go 이미지가 올라가 있습니다.
 
 > 토큰을 붙여넣을 때 앞뒤에 `=` 나 공백이 섞이지 않도록 주의하세요. 값이 잘못되면
-> 로그에 `JWT error` 또는 `401 Unauthorized` 가 남습니다.
+> 시작 로그에 `the libSQL server answered 401` 이 남고 컨테이너가 뜨지 않습니다.
 > `turso db destroy` 후 재생성하면 **이전 토큰은 모두 무효**가 되므로 다시 발급해야 합니다.
 
-### 3. til.benelog.net 연결
+### 3. 배포는 로컬에서 (`scripts/deploy.sh`)
+
+```bash
+./scripts/deploy.sh                               # 증명 + 테스트 → 빌드 → til-tokyo 에 배포
+./scripts/deploy.sh --no-traffic --tag canary     # 트래픽 없이 올려 태그 URL 로 먼저 확인
+gcloud run services update-traffic til-tokyo --to-latest --region asia-northeast1   # 그 뒤 트래픽 전환
+```
+
+Go 버전은 `main` 에 푸시하면 GitHub Actions 가 `gcloud run deploy --source .` 로 Cloud Build 안에서
+빌드했습니다. **지금은 그럴 수 없습니다.** Rattle 컴파일러는 릴리스가 없고 부트스트랩에 몇 시간이
+걸려서 Cloud Build 나 Actions 러너 안에서 만들 수 없기 때문입니다. 그래서 `scripts/deploy.sh` 가
+이 머신에서 `bazel test //...` 로 증명과 테스트를 돌리고, `//:til` 을 빌드해 `dist/til` 에 둔 다음,
+그 바이너리와 `Dockerfile` 만 Cloud Build 로 올려 보냅니다(`.gcloudignore`). 자동 배포 워크플로
+(`.github/workflows/deploy.yml`)와 그 설정 스크립트(`scripts/setup-gh-deploy.sh`)는 지웠습니다.
+GCP 쪽에 만들어 둔 Workload Identity 풀과 `github-deployer` 서비스 계정은 그대로 남아 있습니다.
+
+- **실행 환경은 gen2 여야 합니다.** gen1(gVisor)에서는 Rattle 표준 라이브러리의 DNS 조회가
+  `no name server answered` 로 실패해 Turso 호스트를 찾지 못하고 컨테이너가 뜨지 않습니다.
+  스크립트가 `--execution-environment gen2` 를 넘깁니다.
+- 이미지는 `gcr.io/distroless/static-debian12` 에 바이너리 하나입니다. 이 이미지의 CA 번들
+  (`/etc/ssl/certs/ca-certificates.crt`)로 Turso 의 인증서를 검증합니다.
+- 컨테이너는 `SIGTERM` 을 받으면 새 연결을 받지 않고 처리 중인 요청을 마친 뒤 끝납니다.
+- 롤백은 `gcloud run services update-traffic til-tokyo --to-revisions <리비전>=100 --region asia-northeast1`
+  입니다. 마지막 Go 리비전은 `til-tokyo-00006-g49` 입니다.
+
+#### Go 버전과의 응답 시간 비교
+
+2026-12-20, 한국의 같은 머신에서 두 리비전의 `run.app` 주소를 번갈아 직접 호출해 잰 `GET /`
+전체 응답 시간입니다. Go 는 gen1, Keratine 은 gen2 실행 환경입니다.
+
+| 조건 | Go | Keratine |
+| --- | --- | --- |
+| Turso 연결을 다시 쓰는 요청 (직전 요청 직후, 3회) | 101~106ms | 101~107ms |
+| Turso 연결을 새로 맺는 요청 (6초 쉰 뒤, 5회) | 112~154ms, 중앙값 119ms | 151~317ms, 중앙값 167ms |
+| 인스턴스가 내려간 뒤 첫 요청 (18분 쉰 뒤, 1회) | 0.83s | 0.75s |
+
+연결을 다시 쓸 때는 같고, 새로 맺을 때 약 45ms 느립니다. 이 차이는 TLS 핸드셰이크의 CPU 시간으로
+보입니다. Turso 의 인증서 체인이 전부 RSA-2048 이라 핸드셰이크마다 RSA 서명 3개를 검증하는데,
+Keratine 의 `notes/load.md` 에 따르면 `kera-rsa` 로 체인 하나를 검증하는 데 60~80ms 가 듭니다.
+Turso 가 4~5초 쉰 연결을 끊으므로, 방문이 뜸한 이 앱에서는 대부분의 페이지 요청이 이 비용을 냅니다.
+`o3 = True` 빌드는 이 시간을 10% 쯤만 줄여서 쓰지 않았습니다.
+
+### 4. til.benelog.net 연결
 
 Cloud Run의 커스텀 도메인 매핑으로 직접 붙입니다. 먼저 Google Search Console에서
 `benelog.net` 소유권을 확인해야 하고, 매핑은 도쿄(`asia-northeast1`)처럼 이 기능을
@@ -189,19 +254,21 @@ til  CNAME  ghs.googlehosted.com.
 
 Cloud Run 앞단의 Google Frontend 는 컨테이너 응답을 대신 압축해주지 않습니다.
 Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는데, 직접 매핑으로
-바꾸면서 그게 사라졌습니다. 한국으로 나가는 전송에는 무료 구간이 없어서
-`compress.go` 의 미들웨어로 앱이 직접 gzip 을 겁니다.
+바꾸면서 그게 사라졌습니다. 한국으로 나가는 전송에는 무료 구간이 없어서 앱이 직접 gzip 을
+겁니다(`src/compress.rs` 의 `after` 필터, 압축기는 `gzip/`).
 
-| 응답 | 원본 | gzip |
-| --- | --- | --- |
-| `GET /` | 1,499 B | 768 B |
-| `/static/htmx.min.js` | 50,917 B | 16,435 B |
+| 응답 | 원본 | gzip (`til_gzip`) | Go `compress/gzip` |
+| --- | --- | --- | --- |
+| `/static/htmx.min.js` | 50,917 B | 16,377 B | 16,435 B |
+| `/static/style.css` | 4,606 B | 1,600 B | |
 
-이미 `Content-Encoding` 이 붙은 응답과 PNG 같은 압축 완료 형식, 512 B 미만의 작은
-응답은 건드리지 않습니다. 앞단에 프록시를 다시 끼우더라도 프록시는 이미 인코딩된
-응답을 다시 압축하지 않으므로 이중 압축이 되지 않습니다.
+정적 파일은 시작할 때 한 번 압축해 두고, 페이지는 응답마다 압축합니다. 이미 `Content-Encoding` 이
+붙은 응답과 PNG 같은 압축 완료 형식, 512 B 미만의 작은 응답은 건드리지 않습니다. 앞단에 프록시를
+다시 끼우더라도 프록시는 이미 인코딩된 응답을 다시 압축하지 않으므로 이중 압축이 되지 않습니다.
 
 ### 다른 배포처를 검토했다면
+
+아래는 Go 로 작성했던 때의 검토입니다.
 
 - **Netlify Functions (Go)**: Go 함수는 Lambda 호환 모드로만 작성 가능한데, 이 모드는
   **2027년 7월 1일부로 배포가 거부**됩니다. 이주 경로인 `@netlify/aws-lambda-compat` 은
@@ -244,7 +311,7 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
 올려 재배포하면 이미 나간 쿠키가 한 번에 무효가 됩니다. `Revoke`(로그아웃)는
 브라우저 쿠키만 지울 뿐이라, 쿠키가 유출됐다면 이쪽을 써야 합니다.
 
-**온라인 대입**은 IP 당 토큰 버킷으로 막습니다(`ratelimit.go`). 연속 5회까지
+**온라인 대입**은 IP 당 토큰 버킷으로 막습니다(`src/ratelimit.rs`). 연속 5회까지
 허용하고 20초에 한 번씩 회복하며, 실패 응답은 0.5초 늦춰 나갑니다. 예산이 떨어지면
 `429` 와 `Retry-After` 를 돌려줍니다. 버킷 키로 쓰는 IP 는 `X-Forwarded-For` 의
 **마지막** 항목입니다. Google Frontend 가 원래 헤더 뒤에 실제 커넥션 IP 를
@@ -259,14 +326,15 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
 | 이름 | 필수 | 설명 |
 | --- | --- | --- |
 | `TIL_PASSWORD` | ✅ | 쓰기 권한 비밀번호 |
-| `SESSION_SECRET` | 권장 | 세션 서명 키. `openssl rand -base64 32`. 비우면 비밀번호에서 파생하는데 안전하지 않다 (아래 참고) |
+| `SESSION_SECRET` | 권장 | 세션 서명 키. `openssl rand -base64 32`. 비우면 비밀번호에서 파생하는데 안전하지 않다 (위 참고) |
 | `SESSION_EPOCH` | | 기본 `1`. 올리면 이미 나간 세션이 전부 무효가 된다 |
-| `TURSO_DATABASE_URL` | | 비우면 로컬 SQLite 파일 사용 |
+| `TURSO_DATABASE_URL` | `//:til` 은 ✅ | `libsql://NAME.turso.io`. `//:til_local` 은 비우면 로컬 SQLite 파일 사용 |
 | `TURSO_AUTH_TOKEN` | | Turso 인증 토큰 |
-| `SQLITE_PATH` | | 로컬 파일 경로 (기본 `til.db`) |
+| `SQLITE_PATH` | | 로컬 파일 경로 (기본 `til.db`). `//:til_local` 만 |
 | `PORT` | | 기본 `8080`. Cloud Run이 자동 주입 |
-| `TZ` | | 표시용 시간대 (기본 `Asia/Seoul`) |
+| `TZ` | | 표시용 시간대 (기본 `Asia/Seoul`). `Asia/Seoul`, `UTC`, 또는 `+09:00` 같은 오프셋만 받는다. Rattle 에 시간대 DB 가 없어서 그 밖의 지역 이름이면 시작하지 않는다 |
 | `INSECURE_COOKIES` | | 값이 있으면 쿠키 `Secure` 해제. **로컬 전용** |
+| `TIL_LOG` | | 로그 레벨 (기본 `info`). `info,keratine=warn` 처럼 로거 이름별로 줄 수 있다 |
 
 ## 라우트
 
@@ -280,6 +348,7 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
 | PUT | `/entries/{id}` | ✅ | 갱신된 항목 조각 |
 | DELETE | `/entries/{id}` | ✅ | 빈 본문 → htmx가 항목 제거 |
 | POST | `/preview` | ✅ | 마크다운 실시간 미리보기 |
+| GET | `/static/*` | | 바이너리에 들어 있는 `static/` 의 파일 |
 | GET | `/sw.js` | | 서비스 워커 (루트 스코프용) |
 | GET | `/healthz`, `/health` | | `ok`. Cloud Run 앞단 Google Frontend 가 **정확히 `/healthz`** 만 가로채 자체 404 를 돌려주므로 `/health` 를 함께 연다 |
 
@@ -289,7 +358,7 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
 
 - **서비스 워커는 `/sw.js` 로 서빙합니다.** 워커의 제어 범위는 스크립트가 놓인 경로 아래로
   제한되므로, `/static/sw.js` 였다면 정적 파일만 다룰 수 있습니다. 파일 자체는 `static/`
-  안에 두고 `serveServiceWorker` 가 루트 경로에서 내려줍니다.
+  안에 두고 `/sw.js` 라우트가 루트 경로에서 내려줍니다.
 - **정적 자원은 stale-while-revalidate.** 파일명에 해시를 붙이는 빌드 단계가 없어서,
   cache-first + 수동 버전 올리기는 언젠가 잊어버리면 낡은 CSS 가 계속 남습니다. 캐시 이름
   (`til-v1`)은 활성화 시 옛 캐시를 지우는 용도로만 씁니다.
@@ -305,6 +374,19 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
 
 - 세션 쿠키는 HMAC-SHA256 서명 + 만료시각 포함, `HttpOnly` / `SameSite=Lax` / `Secure`.
   `SameSite=Lax` 라서 외부 사이트가 POST/PUT/DELETE 를 대신 쏘지 못합니다.
-- 비밀번호 비교는 `subtle.ConstantTimeCompare` 로 타이밍 공격을 피합니다.
-- 마크다운은 goldmark 렌더 후 bluemonday 로 정화합니다. 다른 곳에서 복사해 온
-  마크다운에 `<script>` 가 섞여도 걸러집니다.
+- 비밀번호 비교는 양쪽을 SHA-256 으로 해시한 뒤 `kera_aead::equal_in_constant_time` 으로 해서
+  타이밍으로 비밀번호도 그 길이도 새지 않습니다.
+- 마크다운 렌더러(`markdown/`)는 goldmark(GFM, hard wrap) + bluemonday 를 거친 Go 버전의 출력을
+  따라 만들었습니다. CommonMark 명세 예제 652개, goldmark 확장 테스트 120개, 이 사이트의 글 17개가
+  Go 버전과 바이트 단위로 같습니다. 텍스트는 모두 이스케이프하고, 원시 HTML 은 버리며, 링크와
+  이미지에는 `http`, `https`, `mailto` 와 상대 URL 만 내보냅니다. 다른 곳에서 복사해 온 마크다운에
+  `<script>` 나 `javascript:` 가 섞여도 걸러집니다.
+- Go 버전과 다른 점은 악의적인 입력에 대한 상한입니다. 인용과 목록은 64단계까지만 중첩되고,
+  참조 링크가 불어나는 양과 표의 빈 칸 수에 한도가 있으며, 본문은 256KB 까지만 받습니다
+  (`markdown/src/lib.rs` 의 문서 주석에 목록이 있습니다).
+- **증명되는 것은 메모리 안전입니다.** 이 저장소의 crate 는 모두 Rattle 의 Rust 방언(`.rs`)으로
+  쓰였고 계약(contract)은 없습니다. 요청이 서버로 하여금 읽거나 써서는 안 되는 메모리를 건드리게
+  할 수 없다는 것은 빌드가 증명하지만, 라우트가 올바르게 답하는지는 테스트가 봅니다.
+- **panic 은 프로세스를 끝냅니다.** Rattle 에는 unwinding 이 없어서 핸들러 하나의 panic 이 서버
+  전체를 내립니다(Cloud Run 이 다시 띄웁니다). 그래서 입력이 닿는 경로에서는 `unwrap`, 범위를
+  벗어날 수 있는 인덱스, 넘칠 수 있는 산술을 쓰지 않았습니다.

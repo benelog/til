@@ -1,5 +1,9 @@
-{{define "content"}}
-{{if .LoggedIn}}{{template "new-form"}}{{end}}
-<div id="entries">{{range .Entries}}{{template "entry" .}}{{end}}</div>
-<p id="empty" class="empty">아직 기록이 없습니다.{{if not .LoggedIn}} <a href="/login">로그인</a> 후 작성할 수 있습니다.{{end}}</p>
-{{end}}
+@import crate::views::EntryView
+@param logged_in: bool
+@param entries: &[EntryView]
+
+@if(logged_in)
+${crate::templates::new_form()}
+@endif
+<div id="entries">@for(entry in entries)${crate::templates::entry(entry)}@endfor</div>
+<p id="empty" class="empty">아직 기록이 없습니다.@if(!logged_in) <a href="/login">로그인</a> 후 작성할 수 있습니다.@endif</p>

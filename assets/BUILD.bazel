@@ -1,0 +1,32 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+_FILES = [
+    "apple-touch-icon.png",
+    "htmx.min.js",
+    "icon-192.png",
+    "icon-512.png",
+    "icon-maskable-512.png",
+    "manifest.webmanifest",
+    "offline.html",
+    "style.css",
+    "sw.js",
+]
+
+# static/ as a crate: Rattle has no include_bytes!, so the build writes each file out as a byte string.
+# A new file in static/ goes in _FILES.
+# The tool is a source, not a tool, so it is built in the target's configuration: a tool's own configuration would
+# prove the standard library again.
+genrule(
+    name = "source",
+    srcs = ["//static:" + file for file in _FILES] + ["//tools/embed"],
+    outs = ["generated/lib.rs"],
+    cmd = "$(execpath //tools/embed) $@ " + " ".join(["%s=$(execpath //static:%s)" % (file, file) for file in _FILES]),
+    message = "Embedding static/",
+)
+
+rattle_library(
+    name = "til_assets",
+    srcs = [":source"],
+    root = "generated/lib.rs",
+    deps = ["@rattle//library/std"],
+)

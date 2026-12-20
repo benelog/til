@@ -1,0 +1,21 @@
+@import crate::views::EntryView
+@param e: &EntryView
+
+<article class="entry" id="entry-${e.id}">
+  @if(!e.title.is_empty())
+  <h2 class="title">${e.title}</h2>
+  @endif
+  <p class="meta">
+    <time>${e.created_at}</time>
+    @if(e.edited)
+    <span class="edited">${e.updated_at} 수정됨</span>
+    @endif
+    @if(e.can_edit)
+    <span class="actions">
+      <button class="link" hx-get="/entries/${e.id}/edit" hx-target="#entry-${e.id}" hx-swap="outerHTML">수정</button>
+      <button class="link danger" hx-delete="/entries/${e.id}" hx-target="#entry-${e.id}" hx-swap="outerHTML" hx-confirm="이 기록을 삭제할까요?">삭제</button>
+    </span>
+    @endif
+  </p>
+  <div class="md">${e.html}</div>
+</article>

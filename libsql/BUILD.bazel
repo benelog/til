@@ -1,0 +1,31 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library", "rattle_test")
+
+# A keratine_db driver for libSQL servers (Turso, sqld) over HTTP, in Rattle, with no C.
+rattle_library(
+    name = "til_libsql",
+    deps = [
+        "@keratine//kera-json:kera_json",
+        "@keratine//keratine-client:keratine_client",
+        "@keratine//keratine-db:keratine_db",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "til_libsql_test",
+    size = "small",
+    crate = ":til_libsql",
+)
+
+# The driver against a real server: `bazel run //libsql:live_check -- http://127.0.0.1:8099`.
+# It creates and drops a table of its own, so point it at a scratch database.
+rattle_binary(
+    name = "live_check",
+    srcs = ["live/main.rs"],
+    root = "live/main.rs",
+    deps = [
+        ":til_libsql",
+        "@keratine//keratine-db:keratine_db",
+        "@rattle//library/std",
+    ],
+)

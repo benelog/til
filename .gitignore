@@ -1,4 +1,14 @@
+# Bazel
+/bazel-*
+/user.bazelrc
+
+# scripts/deploy.sh 가 만드는 배포용 바이너리
+/dist/
+
+# 예전 Go 빌드 산출물
 /til
+
+# 로컬 데이터와 비밀값
 *.db
 *.db-shm
 *.db-wal

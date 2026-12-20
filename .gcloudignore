@@ -1,0 +1,6 @@
+# `gcloud run deploy --source .` 가 Cloud Build 로 올려 보내는 파일. Dockerfile 과 미리 빌드한 바이너리뿐이다.
+*
+!Dockerfile
+!.dockerignore
+!dist/
+!dist/til

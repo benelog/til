@@ -1,0 +1,14 @@
+@import crate::views::EntryView
+@param e: &EntryView
+
+<article class="entry editing" id="entry-${e.id}">
+  <form class="editor" hx-put="/entries/${e.id}" hx-target="#entry-${e.id}" hx-swap="outerHTML">
+    <input name="title" value="${e.title}" placeholder="제목 (선택)" autocomplete="off">
+    <textarea name="body" rows="10" spellcheck="false" autofocus hx-post="/preview" hx-trigger="keyup changed delay:400ms" hx-target="#preview-${e.id}" hx-swap="innerHTML">${e.body}</textarea>
+    <div class="preview md" id="preview-${e.id}">${e.html}</div>
+    <div class="row">
+      <button class="primary" type="submit" title="Ctrl+Enter">저장</button>
+      <button class="link" type="button" hx-get="/entries/${e.id}" hx-target="#entry-${e.id}" hx-swap="outerHTML">취소</button>
+    </div>
+  </form>
+</article>

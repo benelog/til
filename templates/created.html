@@ -1,0 +1,5 @@
+@import crate::views::EntryView
+@param e: &EntryView
+
+${crate::templates::entry(e)}
+<section class="card" id="new-form" hx-swap-oob="true">${crate::templates::new_form_fields()}</section>

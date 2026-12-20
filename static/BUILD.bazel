@@ -1,0 +1,8 @@
+# What the server serves under /static/, and sw.js at the root.
+filegroup(
+    name = "files",
+    srcs = glob(["*"], exclude = ["BUILD.bazel"]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(glob(["*"], exclude = ["BUILD.bazel"]))

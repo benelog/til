@@ -1,0 +1,60 @@
+load("@keratine//kera-template:templates.bzl", "template_sources")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+# The pages are templates/*.html, which template_sources compiles into the module `templates`, beside a copy of
+# src/ that the crates are built from.
+template_sources(
+    name = "til_src",
+    templates = glob(["templates/*.html"]),
+)
+
+_DEPS = [
+    "//assets:til_assets",
+    "//gzip:til_gzip",
+    "//libsql:til_libsql",
+    "//markdown:til_markdown",
+    "@keratine//kera-aead:kera_aead",
+    "@keratine//kera-log:kera_log",
+    "@keratine//kera-sha:kera_sha",
+    "@keratine//kera-template:kera_template",
+    "@keratine//keratine-core:keratine",
+    "@keratine//keratine-db:keratine_db",
+    "@rattle//library/std",
+]
+
+# What is deployed: the server over a libSQL database (Turso). It links no C, so it is a static executable with an
+# unconditional verdict.
+# It is a dev build, without `o3 = True`: that is the build in which Keratine's crypto was read for constant time,
+# and O3 took only a tenth off a TLS handshake, which is where the time goes.
+rattle_binary(
+    name = "til",
+    srcs = [":til_src"],
+    root = "til_src/main.rs",
+    deps = _DEPS,
+)
+
+# The same server with SQLite linked in, for a local file (til.db) when no database URL is given, and for the tests.
+# SQLite is C, so its verdict assumes the contracts of keratine_sqlite's foreign functions.
+rattle_binary(
+    name = "til_local",
+    srcs = [":til_src"],
+    root = "til_src/main.rs",
+    cc_deps = ["@keratine//keratine-sqlite:sqlite_shim"],
+    axioms = ["keratine_sqlite"],
+    crate_features = ["sqlite"],
+    foreign_stack = 1048576,
+    test_deps = ["@keratine//keratine-test:keratine_test"],
+    deps = _DEPS + ["@keratine//keratine-sqlite:keratine_sqlite"],
+)
+
+rattle_test(
+    name = "til_test",
+    size = "small",
+    cc_deps = ["@keratine//keratine-sqlite:sqlite_shim"],
+    # The harness is a crate of its own, so it names `til_local` too, which adds the C library through cc_deps.
+    axioms = [
+        "keratine_sqlite",
+        "til_local",
+    ],
+    crate = ":til_local",
+)

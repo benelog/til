@@ -1,0 +1,6 @@
+<form class="editor" hx-post="/entries" hx-target="#entries" hx-swap="afterbegin">
+  <input name="title" placeholder="제목 (선택)" autocomplete="off">
+  <textarea name="body" rows="6" spellcheck="false" placeholder="오늘 배운 것을 마크다운으로 적어보세요" hx-post="/preview" hx-trigger="keyup changed delay:400ms" hx-target="#preview-new" hx-swap="innerHTML"></textarea>
+  <div class="preview md" id="preview-new"></div>
+  <div class="row"><button class="primary" type="submit" title="Ctrl+Enter">저장</button></div>
+</form>

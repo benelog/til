@@ -1,16 +1,11 @@
-# 순수 Go 의존성만 쓰므로 CGO 없이 정적 바이너리로 빌드된다.
-FROM golang:1.26-alpine AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/til .
-
+# Rattle 컴파일러는 릴리스가 없고 소스에서 부트스트랩하는 데 몇 시간이 걸려서, Cloud Build 안에서는
+# 빌드할 수 없다. 그래서 바이너리는 scripts/deploy.sh 가 로컬에서 bazel 로 빌드·증명해 dist/til 에
+# 두고, 이미지는 그것을 담기만 한다.
+#
+# //:til 은 C 를 링크하지 않는 정적 실행 파일이라 libc 가 없는 이미지에서 그대로 돈다.
+# distroless/static 에는 Turso 에 TLS 로 붙을 때 필요한 CA 번들(/etc/ssl/certs/ca-certificates.crt)이 들어 있다.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/til /til
-# 시간대 표시(Asia/Seoul)를 위해 tzdata 를 함께 넣는다.
-COPY --from=build /usr/local/go/lib/time/zoneinfo.zip /zoneinfo.zip
-ENV ZONEINFO=/zoneinfo.zip
+COPY dist/til /til
 ENV PORT=8080
 EXPOSE 8080
 USER nonroot:nonroot
