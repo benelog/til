@@ -166,10 +166,13 @@ GCP 쪽에 만들어 둔 Workload Identity 풀과 `github-deployer` 서비스 �
 
 - **실행 환경은 gen2 여야 합니다.** gen1(gVisor)에서는 Rattle 표준 라이브러리의 DNS 조회가
   `no name server answered` 로 실패해 Turso 호스트를 찾지 못하고 컨테이너가 뜨지 않습니다.
-  스크립트가 `--execution-environment gen2` 를 넘깁니다.
+  스크립트가 `--execution-environment gen2` 를 넘깁니다. 원인은 std 의 `recvfrom` 래퍼가 여섯 번째 인자를
+  비워 두는 것이고(Keratine `notes/decisions/client.md` 의 "Names on Cloud Run's first generation (#49)"),
+  2026-12-21 Keratine `6ace08d` 로 올린 뒤 gen1 리비전을 다시 올려 봤을 때도 같은 오류로 뜨지 않았습니다.
 - 이미지는 `gcr.io/distroless/static-debian12` 에 바이너리 하나입니다. 이 이미지의 CA 번들
   (`/etc/ssl/certs/ca-certificates.crt`)로 Turso 의 인증서를 검증합니다.
-- 컨테이너는 `SIGTERM` 을 받으면 새 연결을 받지 않고 처리 중인 요청을 마친 뒤 끝납니다.
+- 컨테이너는 `SIGTERM` 을 받으면 Keratine 의 `stop_on` 으로 포트를 닫고, 처리 중인 요청을 5초 안에 마친 뒤
+  `TIL 서버 종료: N ms` 를 남기고 끝납니다. Cloud Run 은 신호 뒤에 새 요청을 보내지 않으므로 drain 은 두지 않습니다.
 - 롤백은 `gcloud run services update-traffic til-tokyo --to-revisions <리비전>=100 --region asia-northeast1`
   입니다. 마지막 Go 리비전은 `til-tokyo-00006-g49` 입니다.
 

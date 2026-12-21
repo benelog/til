@@ -25,9 +25,11 @@ mod store;
 mod templates;
 mod views;
 
-use std::signal::{Signal, Signals};
+use std::io::Write;
+use std::time::Duration;
 
 use kera_log::{error, info, warn, Console, Logger};
+use keratine::Shutdown;
 use keratine_db::{scheme_of, Database, DbError};
 use til_libsql::LibsqlOptions;
 
@@ -86,8 +88,15 @@ fn fail(log: &Logger, message: &str) -> ! {
 }
 
 fn main() {
-    // Before anything starts a thread, since a thread started earlier would not have the signals blocked.
-    let signals = Signals::new(&[Signal::Terminate, Signal::Interrupt]);
+    // Before anything starts a thread, since a thread started earlier would not have the signals blocked: from here on
+    // SIGTERM and SIGINT wait for `stop_on`, below.
+    let shutdown = match Shutdown::subscribe() {
+        Ok(shutdown) => shutdown,
+        Err(error) => {
+            let _ = writeln!(std::io::stderr(), "시그널을 받을 수 없습니다: {}", error);
+            std::process::exit(2);
+        }
+    };
 
     let levels = env_of(&["TIL_LOG"]).unwrap_or_else(|| "info".to_string());
     let root = match Logger::builder().spec(&levels) {
@@ -139,14 +148,13 @@ fn main() {
     };
     info!(log, "TIL 서버 시작: http://localhost:{}", server.port());
 
-    // Cloud Run sends SIGTERM before it takes an instance away: stop accepting, and let the requests in flight end.
-    match signals {
-        Ok(signals) => {
-            let _ = signals.wait();
-            info!(log, "TIL 서버 종료");
-            server.stop();
-        }
-        Err(_) => server.join(),
+    // Cloud Run sends SIGTERM before it takes an instance away, and SIGKILL 10 s after: the ports close at once, since
+    // nothing comes after the signal there, and the requests in flight end within `stop_timeout`'s 5 s.
+    let stopped = server.stop_on(shutdown);
+    info!(log, "TIL 서버 종료: {} ms", stopped.took.as_millis());
+    // The console writes from a thread of its own, so what it holds, "종료" included, is written before the exit.
+    if !root.flush(Duration::from_secs(1)) {
+        let _ = writeln!(std::io::stderr(), "로그 일부를 쓰지 못했습니다");
     }
 }
 
