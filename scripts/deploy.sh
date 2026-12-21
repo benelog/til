@@ -3,7 +3,6 @@
 #
 #   ./scripts/deploy.sh                                # 도쿄 서비스(til-tokyo)에 배포하고 트래픽을 넘긴다
 #   ./scripts/deploy.sh --no-traffic --tag canary      # 트래픽 없이 올려서 태그 URL 로 먼저 확인한다
-#   SERVICE=til REGION=asia-northeast3 ./scripts/deploy.sh   # 롤백용 서울 서비스
 #
 # Rattle 컴파일러를 Cloud Build 안에서 만들 수 없어서(릴리스가 없고 부트스트랩에 몇 시간이 걸린다)
 # 빌드는 이 머신에서 하고, Cloud Build 는 dist/til 을 이미지에 담기만 한다.

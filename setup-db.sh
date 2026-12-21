@@ -5,7 +5,7 @@ set -euo pipefail
 
 DB_NAME="${DB_NAME:-til-tokyo}"
 GROUP="${GROUP:-tokyo}"
-# 앱이 뜨는 리전에 맞춘다. 앱은 서울(asia-northeast3), DB는 가장 가까운 도쿄.
+# 앱이 뜨는 리전에 맞춘다. 앱과 DB 모두 도쿄.
 # 한국에서 재보면 오하이오 DB 는 GET / 197~220ms, 도쿄는 38~45ms 였다.
 LOCATION="${LOCATION:-aws-ap-northeast-1}"
 
