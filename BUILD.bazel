@@ -26,12 +26,18 @@ _DEPS = [
 
 # What is deployed: the server over a libSQL database (Turso). It links no C, so it is a static executable with an
 # unconditional verdict.
-# It is a dev build, without `o3 = True`: that is the build in which Keratine's crypto was read for constant time,
-# and O3 took only a tenth off a TLS handshake, which is where the time goes.
+# `bazel build --config=release //:til` builds it at O3, which is the build to deploy, as Keratine advises; a plain
+# `bazel build` is the dev build. Keratine's listing of its crypto's machine code for constant time is read on dev-like
+# builds, and only AES by hand at O3, but what a client here can time is the session's signature, which is compared
+# with equal_in_constant_time.
 rattle_binary(
     name = "til",
     srcs = [":til_src"],
     root = "til_src/main.rs",
+    o3 = select({
+        "@keratine//:release_build": True,
+        "//conditions:default": False,
+    }),
     deps = _DEPS,
 )
 

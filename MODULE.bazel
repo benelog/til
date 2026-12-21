@@ -9,7 +9,7 @@ bazel_dep(name = "keratine")
 # Keratine has no tags, so the commit is the version.
 git_override(
     module_name = "keratine",
-    commit = "6ace08d324d02dc644394bfe65d4f0fe0aeb84fc",
+    commit = "fbf75ebf15ba8be4b3591ba26fb4892d422ae2a5",
     remote = "git@github.com:benelog/keratine.git",
 )
 

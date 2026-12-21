@@ -20,8 +20,8 @@ PROJECT="${PROJECT:-benelog}"
 echo "== 증명과 테스트 =="
 bazel test //...
 
-echo "== 배포용 바이너리 =="
-bazel build //:til
+echo "== 배포용 바이너리 (O3) =="
+bazel build --config=release //:til
 mkdir -p dist
 cp -f bazel-bin/til dist/til
 chmod 755 dist/til

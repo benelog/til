@@ -187,7 +187,23 @@ GCP 쪽에 만들어 둔 Workload Identity 풀과 `github-deployer` 서비스 �
 보입니다. Turso 의 인증서 체인이 전부 RSA-2048 이라 핸드셰이크마다 RSA 서명 3개를 검증하는데,
 Keratine 의 `notes/load.md` 에 따르면 `kera-rsa` 로 체인 하나를 검증하는 데 60~80ms 가 듭니다.
 Turso 가 4~5초 쉰 연결을 끊으므로, 방문이 뜸한 이 앱에서는 대부분의 페이지 요청이 이 비용을 냅니다.
-`o3 = True` 빌드는 이 시간을 10% 쯤만 줄여서 쓰지 않았습니다.
+
+#### 배포 빌드는 O3
+
+Keratine 이 권하는 대로 배포 바이너리는 `bazel build --config=release //:til` 로 만든 O3 빌드입니다
+(`scripts/deploy.sh`). `bazel build`, `bazel run`, `bazel test` 는 그대로 dev 빌드라서, 증명된 crate 를
+함께 쓰고 바이너리의 마지막 단계만 O3 로 다시 컴파일합니다.
+
+2026-12-21 에 두 빌드를 비교했습니다.
+
+| 측정 | dev | O3 |
+| --- | --- | --- |
+| 로컬 sqld 에 붙여 `GET /` (글 20건) 요청당 서버 CPU 시간 | 910~950µs | 640~645µs |
+| 같은 조건, gzip 응답 | 1,305~1,310µs | 955~970µs |
+| Cloud Run `GET /`, 연결을 다시 쓰는 요청 (10회 중앙값) | 99.9ms | 99.8ms |
+| Cloud Run `GET /`, 6초 쉰 뒤 (6회 중앙값) | 119ms | 125ms |
+
+서버 CPU 는 30% 쯤 줄지만 응답 시간은 네트워크와 Turso 왕복이 정해서 차이가 보이지 않습니다.
 
 ### 4. til.benelog.net 연결
 
