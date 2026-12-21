@@ -10,7 +10,7 @@ use kera_aead::equal_in_constant_time;
 use kera_sha::{sha256, HmacSha256};
 use keratine::{Cookie, Request, Response, Status};
 
-use crate::clock;
+use crate::clock::Instant;
 use crate::ratelimit::LoginLimiter;
 
 pub const SESSION_COOKIE: &str = "til_session";
@@ -86,7 +86,7 @@ impl Auth {
 
     /// `response` with a new session.
     pub fn issue(&self, response: Response) -> Response {
-        let expiry = clock::now().seconds.saturating_add(SESSION_SECONDS).to_string();
+        let expiry = Instant::now().unix_seconds().saturating_add(SESSION_SECONDS).to_string();
         let value = format!("{}.{}", expiry, self.sign(&expiry));
         response.with_cookie(&self.cookie(&value, SESSION_SECONDS))
     }
@@ -110,7 +110,7 @@ impl Auth {
             return false;
         }
         match expiry.parse::<i64>() {
-            Ok(expiry) => clock::now().seconds < expiry,
+            Ok(expiry) => Instant::now().unix_seconds() < expiry,
             Err(_) => false,
         }
     }

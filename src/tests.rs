@@ -1,11 +1,10 @@
 use keratine::{App, Method, Request};
 use keratine_sqlite::SqliteOptions;
+use keratine_static::StaticFiles;
 use keratine_test::TestClient;
 
-use crate::assets::Assets;
 use crate::auth::{base64_url, client_ip, Auth, AuthSettings, SESSION_COOKIE};
-use crate::clock::Zone;
-use crate::compress;
+use crate::clock;
 use crate::routes::{self, Context};
 use crate::store::Store;
 
@@ -22,7 +21,7 @@ fn store() -> Store {
 
 fn app() -> App {
     let log = kera_log::Logger::builder().build();
-    routes::build(Context { store: store(), auth: auth_with(""), zone: Zone::parse("Asia/Seoul").unwrap(), assets: Assets::load(), log })
+    routes::build(Context { store: store(), auth: auth_with(""), zone: clock::zone("Asia/Seoul").unwrap(), files: StaticFiles::new(til_static::files()), log })
 }
 
 fn logged_in<'a>(app: &'a App) -> TestClient<'a> {
@@ -288,7 +287,7 @@ fn times_are_shown_in_the_zone() {
     store.create("old", "body", "2026-08-22T03:34:57.168873093Z").unwrap();
     store.update(1, "old", "body", "2026-08-22T21:56:30.511299994Z").unwrap();
     let log = kera_log::Logger::builder().build();
-    let app = routes::build(Context { store, auth: auth_with(""), zone: Zone::parse("Asia/Seoul").unwrap(), assets: Assets::load(), log });
+    let app = routes::build(Context { store, auth: auth_with(""), zone: clock::zone("Asia/Seoul").unwrap(), files: StaticFiles::new(til_static::files()), log });
     let mut client = TestClient::new(&app);
     client.get("/").assert_contains("<time>2026-08-22 12:34</time>").assert_contains("<span class=\"edited\">2026-08-23 06:56 수정됨</span>");
 }
@@ -340,22 +339,37 @@ fn small_and_packed_responses_are_left_alone() {
     let app = app();
     let mut client = TestClient::new(&app);
     assert!(client.send(gzip_request("/health")).header("Content-Encoding").is_none());
-    assert!(client.send(gzip_request("/static/icon-512.png")).header("Content-Encoding").is_none());
     assert!(client.send(Request::new(Method::Get, "/static/style.css").with_header("Accept-Encoding", "br, gzip;q=0")).header("Content-Encoding").is_none());
     client.send(gzip_request("/nowhere")).assert_status(404);
 }
 
+// --- times ---
+
+// The rows that the Go version wrote are read as they are, and new ones are written the same way.
 #[test]
-fn accept_encoding_is_read_as_a_list() {
-    let accepts = |value: &str| compress::accepts_gzip(&Request::new(Method::Get, "/").with_header("Accept-Encoding", value));
-    assert!(accepts("gzip"));
-    assert!(accepts("br, GZIP ; q=0.5"));
-    assert!(!accepts("gzip;q=0"));
-    assert!(!accepts("gzip; q=0.0"));
-    assert!(!accepts("br, deflate"));
-    assert!(!compress::accepts_gzip(&Request::new(Method::Get, "/")));
-    assert!(compress::compressible("text/html; charset=utf-8"));
-    assert!(compress::compressible("Application/JSON"));
-    assert!(!compress::compressible("image/png"));
-    assert!(!compress::compressible(""));
+fn times_are_stored_as_go_wrote_them() {
+    let instant = clock::parse("2026-08-22T03:34:57.168873093Z").unwrap();
+    assert_eq!(instant.to_rfc3339(kera_time::Fraction::Trimmed), "2026-08-22T03:34:57.168873093Z");
+    assert_eq!(clock::parse("2026-08-22T03:34:57Z").unwrap().to_rfc3339(kera_time::Fraction::Trimmed), "2026-08-22T03:34:57Z");
+    assert_eq!(clock::parse("2026-08-22 03:34:57"), clock::parse("2026-08-22T03:34:57Z"));
+    assert_eq!(clock::parse("2026-08-22T12:34:57+09:00"), clock::parse("2026-08-22T03:34:57Z"));
+    assert!(clock::parse("yesterday").is_none());
+    assert!(clock::parse(&clock::now_stored()).is_some());
+}
+
+#[test]
+fn a_time_is_shown_to_the_minute_in_a_zone() {
+    let instant = clock::parse("2026-08-22T15:34:57Z").unwrap();
+    assert_eq!(clock::minute_of(&instant, clock::zone("Asia/Seoul").unwrap()), "2026-08-23 00:34");
+    assert_eq!(clock::minute_of(&instant, clock::zone("UTC").unwrap()), "2026-08-22 15:34");
+    assert_eq!(clock::minute_of(&instant, clock::zone("-05:30").unwrap()), "2026-08-22 10:04");
+    assert_eq!(clock::zone("KST"), clock::zone("+09:00"));
+    assert!(clock::zone("America/New_York").is_err());
+}
+
+#[test]
+fn an_entry_is_edited_after_a_second() {
+    let written = clock::parse("2026-08-22T03:34:57.5Z").unwrap();
+    assert!(!clock::is_well_after(&clock::parse("2026-08-22T03:34:58.5Z").unwrap(), &written));
+    assert!(clock::is_well_after(&clock::parse("2026-08-22T03:34:58.6Z").unwrap(), &written));
 }

@@ -1,8 +1,10 @@
-# What the server serves under /static/, and sw.js at the root.
-filegroup(
-    name = "files",
+load("@keratine//kera-embed:embed.bzl", "embedded_files")
+
+# What the server serves under /static/, and sw.js at the root, built into the program with a gzip copy of each file
+# that shrinks. A new file here is picked up by the glob.
+embedded_files(
+    name = "til_static",
     srcs = glob(["*"], exclude = ["BUILD.bazel"]),
+    gzip = True,
     visibility = ["//visibility:public"],
 )
-
-exports_files(glob(["*"], exclude = ["BUILD.bazel"]))

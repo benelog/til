@@ -6,7 +6,7 @@ Markdown으로 쓰는 간단한 Today I Learned 기록장.
 - **Turso (libSQL)** 저장소, 로컬은 SQLite 파일로 동일 코드 동작
 - 읽기는 공개, 쓰기/수정/삭제는 단일 비밀번호 세션으로 보호
 - **PWA** — 홈 화면에 설치 가능하고, 한 번 본 화면은 오프라인에서도 열림
-- 배포 바이너리는 C 를 링크하지 않는 정적 실행 파일 (2.0MB, 8.9MB distroless 이미지)이고,
+- 배포 바이너리는 C 를 링크하지 않는 정적 실행 파일 (2.4MB, 9.6MB distroless 이미지)이고,
   Rattle 컴파일러가 **메모리 안전을 증명**합니다
 
 > 2026-12-20 이전에는 Go(표준 `net/http`)로 작성돼 있었습니다. 라우트, 화면, 세션 쿠키 형식,
@@ -15,15 +15,16 @@ Markdown으로 쓰는 간단한 Today I Learned 기록장.
 ## 구조
 
 Rattle 에는 패키지 저장소가 없어서 프로그램은 Bazel 모듈이고, Keratine 도 Bazel 모듈로 가져옵니다
-(`MODULE.bazel`). 마크다운 렌더러는 [rattle-mark](https://github.com/benelog/rattle-mark) 모듈로 가져오고,
-Keratine 에 없는 나머지는 이 저장소 안에 crate 로 두었습니다.
+(`MODULE.bazel`). 마크다운 렌더러는 [rattle-mark](https://github.com/benelog/rattle-mark) 모듈로 가져옵니다.
 
 | 경로 | crate | 내용 |
 | --- | --- | --- |
-| `src/`, `templates/` | `til`, `til_local` | 라우트, 인증, 저장소, 화면 템플릿(`kera-template`) |
-| `libsql/` | `til_libsql` | libSQL(Turso) 서버용 `keratine_db` 드라이버. Hrana over HTTP 를 Rattle 로 구현 |
-| `gzip/` | `til_gzip` | gzip 압축기 (LZ77 + 동적 허프만) |
-| `assets/`, `tools/embed/` | `til_assets` | `static/` 의 파일을 바이너리에 넣는 빌드 단계 (Rattle 에는 `include_bytes!` 가 없음) |
+| `src/`, `templates/` | `til`, `til_local` | 라우트, 인증, 로그인 제한, 저장소, 화면 템플릿(`kera-template`) |
+| `static/` | `til_static` | 바이너리에 넣는 정적 파일. Keratine 의 `embedded_files` 가 빌드할 때 gzip 사본과 함께 crate 로 만든다 |
+
+처음 Keratine 으로 옮길 때 이 저장소에 두었던 libSQL 드라이버, gzip 압축기, 정적 파일을 넣는 빌드 단계는
+Keratine 으로 옮겨 가서(`keratine-libsql`, `kera-gzip`·`keratine-gzip`, `kera-embed`·`keratine-static`) 그쪽을 씁니다.
+시각 계산도 `kera-time` 을 쓰고, `src/clock.rs` 에는 저장 형식과 시간대 이름 처리만 남았습니다.
 
 바이너리는 두 가지입니다.
 
@@ -55,18 +56,14 @@ bazel test //...              # 증명 + 테스트
 
 ## 저장소
 
-Turso(libSQL)를 씁니다. `libsql://` 스킴은 웹소켓으로 붙지만, 드라이버(`libsql/`)가 이를
+Turso(libSQL)를 씁니다. `libsql://` 스킴은 웹소켓으로 붙지만, 드라이버(`keratine-libsql`)가 이를
 `https://` 로 바꿔 **요청 단위 HTTP**(Hrana over HTTP, `POST /v2/pipeline`)로 접속합니다.
 인스턴스가 자주 뜨고 지는 환경에서 커넥션 풀을 새로 맺을 필요가 없기 때문입니다. TLS 1.3
 (`kera-tls`)부터 HTTP 클라이언트(`keratine-client`), JSON(`kera-json`)까지 전부 Rattle 이라
 C 라이브러리가 필요 없습니다.
 
-드라이버는 실제 서버로 검증합니다.
-
-```bash
-docker run -d -p 127.0.0.1:8099:8080 ghcr.io/tursodatabase/libsql-server:latest
-bazel run //libsql:live_check -- http://127.0.0.1:8099     # 테이블을 만들고 지우므로 빈 DB 에만
-```
+드라이버는 원래 이 저장소에서 `til_libsql` 로 만들었고 Keratine 의 `keratine-libsql` 로 옮겨 갔습니다.
+실제 서버로 하는 검증(`live_check`)도 Keratine 저장소에 있습니다.
 
 - **Turso 는 4~5초 쉰 연결을 끊습니다**(2026-12-20 측정). 그래서 드라이버는 3초 넘게 쉰 연결을
   다시 쓰지 않고 새로 맺습니다. 끊긴 연결에 쓰기를 보내면 서버가 실행했는지 알 수 없어 다시
@@ -94,7 +91,7 @@ bazel run //libsql:live_check -- http://127.0.0.1:8099     # 테이블을 만들
 > 2026-08-22 이전에는 서울 서비스(`til`, `asia-northeast3`) + Netlify 프록시 구성이었습니다.
 > 서울 리전은 Cloud Run 직접 도메인 매핑을 지원하지 않아 프록시가 필요했는데, 측정 결과
 > 프록시가 응답 시간의 상당 부분을 차지해 도쿄 서비스 + 직접 매핑으로 옮겼습니다.
-> 서울 서비스와 Netlify 프록시 설정은 롤백 경로로 남겨 뒀습니다.
+> Netlify 프록시 설정(`netlify.toml`, `proxy/`)은 롤백 경로로 남겨 뒀다가 2026-12-21 에 지웠습니다.
 
 > 앞서 Back4app Containers 무료 티어를 썼다가 접었습니다. 임시 URL이 30~60분 뒤
 > 만료되면서 배포가 통째로 파괴되어 상시 운영이 불가능했습니다. 아래 "다른 배포처를
@@ -219,19 +216,7 @@ til  CNAME  ghs.googlehosted.com.
 > ⚠️ Cloud Run 직접 도메인 매핑은 **Preview 기능**이고 Google도 프로덕션 사용을
 > 권장하지 않습니다. 개인 앱이라 응답 시간을 우선해 감수한 선택입니다.
 
-#### 롤백 경로로 남긴 Netlify 프록시
-
-이 저장소는 Netlify 사이트로도 연결돼 있습니다. `netlify.toml` 이 빌드 없이 `proxy/` 만
-배포하고, `proxy/_redirects` 가 모든 요청을 서울 서비스로 넘깁니다.
-
-```
-/*  https://til-788537242173.asia-northeast3.run.app/:splat  200
-```
-
-상태 코드 `200` 은 리다이렉트가 아니라 **rewrite(프록시)** 라서 주소창은
-`til.benelog.net` 그대로 유지됩니다. 지금은 운영 경로가 아니지만, DNS를 원래
-`NETLIFY` / `NETLIFYv6` 레코드(값 `til-benelog.netlify.app`, TTL 3600)로 되돌리면
-이 한 장으로 즉시 복구됩니다.
+#### 예전 Netlify 프록시 경로와의 비교
 
 > 2026-08-22 한국의 같은 머신에서 워밍업 1회 후 20회씩 교차 측정한 전체 응답 시간
 > 중앙값입니다.
@@ -258,15 +243,17 @@ til  CNAME  ghs.googlehosted.com.
 Cloud Run 앞단의 Google Frontend 는 컨테이너 응답을 대신 압축해주지 않습니다.
 Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는데, 직접 매핑으로
 바꾸면서 그게 사라졌습니다. 한국으로 나가는 전송에는 무료 구간이 없어서 앱이 직접 gzip 을
-겁니다(`src/compress.rs` 의 `after` 필터, 압축기는 `gzip/`).
+겁니다(`keratine_gzip::filter` 를 `after` 필터로 등록).
 
-| 응답 | 원본 | gzip (`til_gzip`) | Go `compress/gzip` |
+| 응답 | 원본 | gzip (`kera-gzip`) | Go `compress/gzip` |
 | --- | --- | --- | --- |
 | `/static/htmx.min.js` | 50,917 B | 16,377 B | 16,435 B |
 | `/static/style.css` | 4,606 B | 1,600 B | |
 
-정적 파일은 시작할 때 한 번 압축해 두고, 페이지는 응답마다 압축합니다. 이미 `Content-Encoding` 이
-붙은 응답과 PNG 같은 압축 완료 형식, 512 B 미만의 작은 응답은 건드리지 않습니다. 앞단에 프록시를
+정적 파일은 빌드할 때 압축해 두고(`embedded_files(gzip = True)`, 줄어드는 파일만), 페이지는 응답마다
+압축합니다. 정적 파일에는 `ETag` 가 붙어서 브라우저가 가진 파일이면 304 로 답합니다. 페이지 응답 중
+이미 `Content-Encoding` 이 붙은 것, PNG 같은 압축 완료 형식, 512 B 미만이거나 압축해도 줄지 않는
+응답은 건드리지 않습니다. 앞단에 프록시를
 다시 끼우더라도 프록시는 이미 인코딩된 응답을 다시 압축하지 않으므로 이중 압축이 되지 않습니다.
 
 ### 다른 배포처를 검토했다면
@@ -322,7 +309,7 @@ Netlify 프록시를 쓸 때는 Netlify 가 Brotli 를 자동으로 걸어줬는
 
 로그인 상태에 따라 내용이 달라지는 응답에는 `Cache-Control: no-store` 와
 `Vary: Cookie` 를 붙입니다. 지금은 Cloud Run 에 직접 붙어 있어 앞단 공유 캐시가
-없지만, 롤백용 Netlify 프록시를 되살리면 프록시 캐시가 끼어들 수 있습니다.
+없지만, 앞단에 프록시를 다시 두게 되면 그 캐시가 끼어들 수 있습니다.
 
 ## 환경변수
 

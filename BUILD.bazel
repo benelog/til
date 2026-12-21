@@ -9,15 +9,17 @@ template_sources(
 )
 
 _DEPS = [
-    "//assets:til_assets",
-    "//gzip:til_gzip",
-    "//libsql:til_libsql",
+    "//static:til_static",
     "@keratine//kera-aead:kera_aead",
     "@keratine//kera-log:kera_log",
     "@keratine//kera-sha:kera_sha",
     "@keratine//kera-template:kera_template",
+    "@keratine//kera-time:kera_time",
     "@keratine//keratine-core:keratine",
     "@keratine//keratine-db:keratine_db",
+    "@keratine//keratine-gzip:keratine_gzip",
+    "@keratine//keratine-libsql:keratine_libsql",
+    "@keratine//keratine-static:keratine_static",
     "@rattle_mark//:rattle_mark",
     "@rattle//library/std",
 ]

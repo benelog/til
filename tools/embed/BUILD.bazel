@@ -1,7 +1,0 @@
-load("@rattle//bazel:rules.bzl", "rattle_binary")
-
-# Writes files into a Rattle source file, which stands in for include_bytes!.
-rattle_binary(
-    name = "embed",
-    deps = ["@rattle//library/std"],
-)

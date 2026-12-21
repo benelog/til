@@ -9,7 +9,7 @@ pub struct Entry {
     pub title: String,
     /// Markdown, as it was written.
     pub body: String,
-    /// RFC 3339 in UTC, as `clock::Instant::to_rfc3339` writes it.
+    /// RFC 3339 in UTC, as `clock::now_stored` writes it.
     pub created_at: String,
     pub updated_at: String,
 }

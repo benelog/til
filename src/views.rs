@@ -2,7 +2,7 @@
 
 use kera_template::Html;
 
-use crate::clock::{Instant, Zone};
+use crate::clock::{self, Instant, Zone};
 use crate::store::Entry;
 
 pub struct EntryView {
@@ -26,17 +26,17 @@ pub fn markdown(source: &str) -> Html {
 /// A stored time as `2006-01-02 15:04`; one that can't be read is shown as it is stored.
 fn shown(stored: &str, parsed: Option<&Instant>, zone: &Zone) -> String {
     match parsed {
-        Some(instant) => zone.minute_of(instant),
+        Some(instant) => clock::minute_of(instant, *zone),
         None => stored.to_string(),
     }
 }
 
 impl EntryView {
     pub fn new(entry: &Entry, can_edit: bool, zone: &Zone) -> EntryView {
-        let created = Instant::parse(&entry.created_at);
-        let updated = Instant::parse(&entry.updated_at);
+        let created = clock::parse(&entry.created_at);
+        let updated = clock::parse(&entry.updated_at);
         let edited = match (&created, &updated) {
-            (Some(created), Some(updated)) => updated.is_well_after(created),
+            (Some(created), Some(updated)) => clock::is_well_after(updated, created),
             _ => false,
         };
         EntryView {

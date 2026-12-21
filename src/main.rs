@@ -15,10 +15,8 @@
 //! TIL_LOG             log levels, as `info,keratine=warn` (info)
 //! ```
 
-mod assets;
 mod auth;
 mod clock;
-mod compress;
 mod ratelimit;
 mod routes;
 mod store;
@@ -31,10 +29,10 @@ use std::time::Duration;
 use kera_log::{error, info, warn, Console, Logger};
 use keratine::Shutdown;
 use keratine_db::{scheme_of, Database, DbError};
-use til_libsql::LibsqlOptions;
+use keratine_libsql::LibsqlOptions;
+use keratine_static::StaticFiles;
 
 use auth::{Auth, AuthSettings};
-use clock::Zone;
 use routes::Context;
 use store::Store;
 
@@ -76,7 +74,7 @@ fn open_database() -> Result<Database, DbError> {
     }
     let mut options = LibsqlOptions::from_url(&url)?;
     if let Some(token) = env_of(&["TURSO_AUTH_TOKEN"]) {
-        options = options.auth_token(&token);
+        options = options.auth_token(&token)?;
     }
     // A connection of this driver holds no socket, so the pool only has to be as large as the server's workers.
     Ok(options.pool(32))
@@ -126,7 +124,7 @@ fn main() {
         Ok(auth) => auth,
         Err(message) => fail(&log, &message),
     };
-    let zone = match Zone::parse(&env_of(&["TZ"]).unwrap_or_else(|| "Asia/Seoul".to_string())) {
+    let zone = match clock::zone(&env_of(&["TZ"]).unwrap_or_else(|| "Asia/Seoul".to_string())) {
         Ok(zone) => zone,
         Err(message) => fail(&log, &message),
     };
@@ -139,7 +137,7 @@ fn main() {
         Err(error) => fail(&log, &format!("데이터베이스를 열 수 없습니다: {}", error)),
     };
 
-    let mut app = routes::build(Context { store, auth, zone, assets: assets::Assets::load(), log: log.clone() });
+    let mut app = routes::build(Context { store, auth, zone, files: StaticFiles::new(til_static::files()), log: log.clone() });
     app.logger(root.clone());
     app.log_requests();
     let server = match app.start(port) {

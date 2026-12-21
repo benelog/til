@@ -5,11 +5,10 @@ use std::sync::Arc;
 use kera_log::{warn, Logger};
 use kera_template::Html;
 use keratine::{App, HttpError, Request, Response, Status};
+use keratine_static::StaticFiles;
 
-use crate::assets::Assets;
 use crate::auth::{client_ip, no_store, Auth, LOGIN_FAIL_DELAY_MILLIS};
 use crate::clock::{self, Zone};
-use crate::compress;
 use crate::store::Store;
 use crate::templates;
 use crate::views::{markdown, EntryView};
@@ -19,7 +18,8 @@ pub struct Context {
     pub store: Store,
     pub auth: Auth,
     pub zone: Zone,
-    pub assets: Assets,
+    /// `static/`, built into the program.
+    pub files: StaticFiles,
     pub log: Logger,
 }
 
@@ -68,7 +68,7 @@ fn entry_form(req: &Request) -> Result<(String, String), HttpError> {
 }
 
 fn now() -> String {
-    clock::now().to_rfc3339()
+    clock::now_stored()
 }
 
 fn index(ctx: &Context, req: &Request) -> Result<Response, HttpError> {
@@ -155,6 +155,11 @@ fn error_page(_req: &Request, error: &HttpError) -> Response {
     Response::text(format!("{}\n", shown)).with_status(status).with_header("X-Content-Type-Options", "nosniff")
 }
 
+/// A missing static file answers as Go's file server did, rather than with the path that `keratine_static` names.
+fn not_found_as_go(error: HttpError) -> HttpError {
+    if error.status() == Status::NOT_FOUND { HttpError::not_found("404 page not found") } else { error }
+}
+
 type Handler = fn(&Context, &Request) -> Result<Response, HttpError>;
 
 /// `handler` over the shared context, for anyone.
@@ -177,16 +182,13 @@ pub fn build(context: Context) -> App {
     let mut app = App::new();
 
     let files = ctx.clone();
-    app.get("/static/*", move |req: &Request| {
-        let path = req.path_param("*")?;
-        files.assets.serve(path, req).ok_or_else(|| HttpError::not_found("404 page not found"))
-    });
+    app.get("/static/*", move |req: &Request| files.files.serve(req).map_err(not_found_as_go));
     // A service worker controls only what is under its own path, so the file in static/ is served from the root.
     // It is revalidated each time: a worker that a cache holds on to never updates.
     let worker = ctx.clone();
-    app.get("/sw.js", move |req: &Request| match worker.assets.serve("sw.js", req) {
-        Some(response) => Ok(response.with_header("Cache-Control", "no-cache")),
-        None => Err(HttpError::not_found("404 page not found")),
+    app.get("/sw.js", move |req: &Request| match worker.files.serve_path(req, "sw.js") {
+        Ok(response) => Ok(response.with_header("Cache-Control", "no-cache")),
+        Err(error) => Err(not_found_as_go(error)),
     });
     // Cloud Run's front end answers /healthz itself, with a 404, so the same check is at /health too.
     app.get("/healthz", |_: &Request| Ok(Response::text("ok")));
@@ -205,6 +207,7 @@ pub fn build(context: Context) -> App {
     app.post("/preview", protected(&ctx, preview));
 
     app.on_error(error_page);
-    app.after(compress::apply);
+    // Cloud Run's front end doesn't compress what a container answers, so the app does.
+    app.after(keratine_gzip::filter);
     app
 }
